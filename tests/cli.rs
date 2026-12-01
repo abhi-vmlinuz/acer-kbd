@@ -318,3 +318,27 @@ fn theme_set_rejects_a_slot_above_fifteen() {
     let out = box_.run(&["theme", "--set", "16"]);
     assert_eq!(out.status.code(), Some(2));
 }
+
+#[test]
+fn theme_saturation_strengthens_a_pale_palette_colour() {
+    let box_ = Sandbox::new("255", "0 0 0");
+    box_.write_theme(THEME);
+
+    box_.ok(&["theme", "--set", "4"]);
+    assert_eq!(rgb(&box_.color()), (0xC1, 0xAD, 0xDF));
+
+    box_.ok(&["theme", "--saturation", "85"]);
+    let (r, g, b) = rgb(&box_.color());
+    assert_eq!(b, 0xDF, "the brightest channel must not move");
+    assert!(r < 0xC1 && g < 0xAD, "pale channels should drop: {r} {g}");
+    assert!(box_.config().contains("theme_saturation = 85"));
+}
+
+#[test]
+fn theme_saturation_rejects_values_above_one_hundred() {
+    let box_ = Sandbox::new("255", "0 0 0");
+    box_.write_theme(THEME);
+
+    let out = box_.run(&["theme", "--saturation", "150"]);
+    assert_eq!(out.status.code(), Some(2));
+}

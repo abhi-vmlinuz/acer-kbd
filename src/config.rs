@@ -64,6 +64,9 @@ pub struct Config {
     pub last_brightness: u8,
     pub theme_index: u8,
     pub theme_variant: Variant,
+    /// Minimum saturation (0-100) applied to theme colours. 0 keeps the
+    /// palette exactly as DMS writes it.
+    pub theme_saturation: u8,
     pub step: u8,
 }
 
@@ -76,6 +79,7 @@ impl Default for Config {
             last_brightness: 255,
             theme_index: 4,
             theme_variant: Variant::Auto,
+            theme_saturation: 0,
             step: 16,
         }
     }
@@ -104,6 +108,12 @@ impl Config {
         }
         if self.step == 0 {
             return Err(Error::Config("step must be at least 1".into()));
+        }
+        if self.theme_saturation > 100 {
+            return Err(Error::Config(format!(
+                "theme_saturation {} is out of range 0-100",
+                self.theme_saturation
+            )));
         }
         Ok(())
     }
@@ -223,6 +233,7 @@ mod tests {
             last_brightness: 200,
             theme_index: 7,
             theme_variant: Variant::Light,
+            theme_saturation: 60,
             step: 5,
         };
         let text = toml::to_string_pretty(&original).unwrap();
@@ -233,6 +244,7 @@ mod tests {
         assert_eq!(parsed.theme_index, original.theme_index);
         assert_eq!(parsed.theme_variant, original.theme_variant);
         assert_eq!(parsed.step, original.step);
+        assert_eq!(parsed.theme_saturation, original.theme_saturation);
     }
 
     #[test]

@@ -100,7 +100,7 @@ impl App {
 
         match Palette::load(&self.paths.theme_path) {
             Ok(palette) => match palette.ansi(self.config.theme_index, self.config.theme_variant) {
-                Some(color) => (color, None),
+                Some(color) => (color.boost_saturation(self.config.theme_saturation), None),
                 None => (
                     self.fallback_color(),
                     Some(format!(
@@ -173,6 +173,27 @@ impl App {
         self.config.mode = Mode::Theme;
         self.config.theme_index = index;
         self.save_config()?;
+        let (color, warning) = self.resolve_color();
+        self.led.set_color(color)?;
+        self.persist_state(color)?;
+        if let Some(w) = warning {
+            eprintln!("acer-kbd: {w}");
+        }
+        Ok(color)
+    }
+
+    /// Minimum saturation applied to theme colours, 0-100.
+    pub fn set_theme_saturation(&mut self, percent: u8) -> Result<Rgb> {
+        if percent > 100 {
+            return Err(Error::usage(format!(
+                "saturation {percent} is out of range 0-100"
+            )));
+        }
+        self.config.theme_saturation = percent;
+        self.save_config()?;
+        if self.config.mode != Mode::Theme {
+            return Ok(self.config.color);
+        }
         let (color, warning) = self.resolve_color();
         self.led.set_color(color)?;
         self.persist_state(color)?;
@@ -376,7 +397,10 @@ fn watch_tick(paths: &Paths, last: &mut Option<Rgb>) -> Result<()> {
     }
 
     let palette = Palette::load(&paths.theme_path)?;
-    let Some(color) = palette.ansi(config.theme_index, config.theme_variant) else {
+    let Some(color) = palette
+        .ansi(config.theme_index, config.theme_variant)
+        .map(|c| c.boost_saturation(config.theme_saturation))
+    else {
         return Ok(());
     };
     if *last == Some(color) {

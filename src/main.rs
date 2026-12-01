@@ -24,6 +24,7 @@ Usage:
   acer-kbd theme                  pick a colour from the current DMS palette
   acer-kbd theme --list           print the palette slots and exit
   acer-kbd theme --set <0-15>     select a palette slot without the picker
+  acer-kbd theme --saturation N   raise theme colour saturation to at least N%
   acer-kbd pick                   pick an arbitrary colour with a dialog
   acer-kbd watch                  follow the theme and re-apply when it changes
   acer-kbd presets                list the built-in swatches
@@ -155,6 +156,17 @@ fn run() -> Result<ExitCode> {
                     .parse::<u8>()
                     .map_err(|_| Error::usage(format!("slot {raw:?} must be 0-15")))?;
                 app.set_theme_index(index)?;
+                return Ok(ExitCode::SUCCESS);
+            }
+
+            if let Some(i) = args.iter().position(|a| a == "--saturation") {
+                let raw = args
+                    .get(i + 1)
+                    .ok_or_else(|| Error::usage("theme --saturation needs 0-100"))?;
+                let percent = raw
+                    .parse::<u8>()
+                    .map_err(|_| Error::usage(format!("saturation {raw:?} must be 0-100")))?;
+                app.set_theme_saturation(percent)?;
                 return Ok(ExitCode::SUCCESS);
             }
 

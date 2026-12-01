@@ -74,6 +74,7 @@ acer-kbd mode static|theme
 acer-kbd theme                 pick a colour from the current DMS palette
 acer-kbd theme --list          print the slots, star the active one
 acer-kbd theme --set 4         select a slot without the picker
+acer-kbd theme --saturation 85 raise theme colour saturation to at least 85%
 acer-kbd pick                  pick an arbitrary colour with a dialog
 acer-kbd watch                 follow the theme and re-apply on change
 acer-kbd presets
@@ -91,6 +92,21 @@ current DankMaterialShell palette at `~/.cache/dms/dms-colors.json`, using the
 ANSI slot in `theme_index` for the active variant. A theme change is picked up
 by `acer-kbd watch`, which polls once per second and only writes when the
 resolved colour actually changes.
+
+Theme palettes are pastel, so a slot like `bright blue` is `#E7D6FF` and two
+different wallpapers can look nearly identical on the LED. `theme_saturation`
+(0-100, default 0) raises every theme colour to at least that saturation while
+keeping its hue and brightest channel, which makes the change readable at a
+glance:
+
+```
+palette #E7D6FF   saturation 0  -> #E7D6FF   (washed out)
+palette #E7D6FF   saturation 85 -> #8026FF   (same hue, visible)
+palette #FFD6A7   saturation 85 -> #FF9A26
+```
+
+Set it once with `acer-kbd theme --saturation 85`; `acer-kbd watch` applies the
+same rule, so following stays consistent. It has no effect in `static` mode.
 
 ### Keybindings (niri)
 

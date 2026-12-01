@@ -27,7 +27,7 @@ _acer_kbd() {
             ;;
         theme)
             if [[ $cur == -* ]]; then
-                COMPREPLY=($(compgen -W "--list --set" -- "$cur"))
+                COMPREPLY=($(compgen -W "--list --set --saturation" -- "$cur"))
             elif [[ $prev == --set ]]; then
                 COMPREPLY=($(compgen -W "0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15" -- "$cur"))
             fi

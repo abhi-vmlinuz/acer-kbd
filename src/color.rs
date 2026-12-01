@@ -53,6 +53,46 @@ impl Rgb {
         format!("#{:02X}{:02X}{:02X}", self.r, self.g, self.b)
     }
 
+    /// Push saturation up to at least `min_percent`, keeping hue and value.
+    ///
+    /// Desktop palettes are pastel: DMS hands out colours like `#E7D6FF` where
+    /// the hue is barely present. On an LED that reads as white-ish, and two
+    /// different wallpapers look almost identical. Raising saturation keeps the
+    /// theme's hue while making the change legible at a glance.
+    pub fn boost_saturation(self, min_percent: u8) -> Self {
+        let target = f32::from(min_percent.min(100)) / 100.0;
+        if target == 0.0 {
+            return self;
+        }
+
+        let (r, g, b) = (
+            f32::from(self.r) / 255.0,
+            f32::from(self.g) / 255.0,
+            f32::from(self.b) / 255.0,
+        );
+        let max = r.max(g).max(b);
+        let min = r.min(g).min(b);
+        let delta = max - min;
+
+        // Black and neutral greys have no hue to amplify.
+        if max == 0.0 || delta == 0.0 {
+            return self;
+        }
+        if delta / max >= target {
+            return self;
+        }
+
+        let spread = target * max;
+        let scale = spread / delta;
+        let base = max - spread;
+        let channel = |c: f32| (base + (c - min) * scale).clamp(0.0, 1.0);
+        Self::new(
+            (channel(r) * 255.0).round() as u8,
+            (channel(g) * 255.0).round() as u8,
+            (channel(b) * 255.0).round() as u8,
+        )
+    }
+
     /// Accepts `#RGB`, `#RRGGBB`, `RRGGBB`, `rgb(r, g, b)` and `r,g,b`.
     pub fn parse(input: &str) -> Result<Self> {
         let s = input.trim();
@@ -153,6 +193,32 @@ impl<'de> Deserialize<'de> for Rgb {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn boost_raises_pastel_saturation_and_keeps_the_brightest_channel() {
+        let pastel = Rgb::new(0xE7, 0xD6, 0xFF);
+        let boosted = pastel.boost_saturation(85);
+        assert_eq!(boosted.b, 0xFF, "the max channel must not move");
+        assert!(
+            boosted.r < pastel.r,
+            "a pale blue should lose red when saturated"
+        );
+        assert_eq!(boosted.to_hex().len(), 7);
+    }
+
+    #[test]
+    fn boost_leaves_saturated_colours_alone() {
+        let red = Rgb::new(0xFF, 0x00, 0x00);
+        assert_eq!(red.boost_saturation(85), red);
+    }
+
+    #[test]
+    fn boost_is_off_at_zero_and_skips_greys() {
+        let pastel = Rgb::new(0xE7, 0xD6, 0xFF);
+        assert_eq!(pastel.boost_saturation(0), pastel);
+        let grey = Rgb::new(0x80, 0x80, 0x80);
+        assert_eq!(grey.boost_saturation(90), grey);
+    }
 
     #[test]
     fn parses_hex_forms() {
