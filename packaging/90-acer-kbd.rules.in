@@ -1,0 +1,6 @@
+# acer-kbd: keyboard RGB backlight
+#
+# Fires when the acer_keyboard module registers its LED class device, which
+# also covers a module reload after a kernel update. udev is used instead of a
+# service so the same rule works on systemd and runit hosts.
+ACTION=="add", SUBSYSTEM=="leds", KERNEL=="*kbd_backlight*", RUN+="@LIBEXEC@/led-setup /sys/class/leds/%k"

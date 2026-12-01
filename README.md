@@ -1,0 +1,138 @@
+# acer-kbd
+
+Keyboard RGB backlight control for the Acer Aspire A715-79G (Tongfang
+AlgAl15g53) on Linux. Static colours, theme-following colours from
+DankMaterialShell, and backlight brightness, driven from the shell or from
+keybindings.
+
+The kernel side is a DKMS module that exposes the standard LED class device
+`/sys/class/leds/rgb:kbd_backlight`. Everything in this repo talks to that
+device; nothing here needs a daemon, a service manager, or a GUI toolkit.
+
+## Requirements
+
+- The `acer_keyboard` module, built from `driver/` with DKMS. Install it with
+  `install.sh --with-driver` or build it yourself (see below).
+- `wofi` (or `fuzzel`) for the palette picker, `zenity` for the colour dialog.
+  Both are optional; `acer-kbd set '#RRGGBB'` works without either.
+- A user in the `input` group, which the udev hook grants write access to.
+
+## Install
+
+Fedora, with the module already present from the `uxf-control-center` RPM:
+
+```sh
+cargo build --release
+sudo ./install.sh --mask-uxf-daemon
+```
+
+Any distribution, building the bundled module:
+
+```sh
+sudo ./install.sh --with-driver
+```
+
+Void Linux:
+
+```sh
+sudo xbps-install -S dkms linux-headers base-devel cargo
+cargo build --release
+sudo ./install.sh --with-driver
+```
+
+On Void, kernel updates trigger a DKMS rebuild through the kernel hooks. To
+force one: `sudo xbps-reconfigure -f linux6.12` (use your kernel series).
+
+`install.sh --dry-run` prints every step without changing anything. Re-running
+it is safe; paths are recorded once in `/var/lib/acer-kbd/install-manifest`.
+
+## Usage
+
+```
+acer-kbd on                    restore the last brightness
+acer-kbd off                   turn the backlight off
+acer-kbd toggle
+acer-kbd up [N] / down [N]     change brightness by N steps
+acer-kbd set '#C1ADDF'         static colour (hex, rgb(), or a preset name)
+acer-kbd brightness 128        set brightness directly (0-255 or N%)
+acer-kbd mode static|theme
+acer-kbd theme                 pick a colour from the current DMS palette
+acer-kbd theme --list          print the slots, star the active one
+acer-kbd theme --set 4         select a slot without the picker
+acer-kbd pick                  pick an arbitrary colour with a dialog
+acer-kbd watch                 follow the theme and re-apply on change
+acer-kbd presets
+acer-kbd status [--json]
+acer-kbd doctor
+```
+
+Exit codes: 0 ok, 2 usage/config, 3 device, 4 permission, 5 firmware write,
+6 persist. Success is silent so keybindings produce no output.
+
+### Modes
+
+`static` writes `color` from the config. `theme` resolves colour from the
+current DankMaterialShell palette at `~/.cache/dms/dms-colors.json`, using the
+ANSI slot in `theme_index` for the active variant. A theme change is picked up
+by `acer-kbd watch`, which polls once per second and only writes when the
+resolved colour actually changes.
+
+### Keybindings (niri)
+
+Numpad keysyms are distinct from the main block, so these do not shadow
+`Slash`, `asterisk`, `Minus` or `plus`:
+
+```kdl
+binds {
+    Mod+KP_Divide   repeat=false    { spawn "acer-kbd" "on"; }
+    Mod+KP_Multiply repeat=false    { spawn "acer-kbd" "off"; }
+    Mod+KP_Subtract cooldown-ms=60  { spawn "acer-kbd" "down"; }
+    Mod+KP_Add      cooldown-ms=60  { spawn "acer-kbd" "up"; }
+}
+```
+
+One firmware write costs 15 to 20 ms, so the stepping binds use a cooldown to
+stay under the rate the embedded controller tolerates.
+
+## Persistence
+
+- `~/.config/acer-kbd/config.toml` holds user intent (mode, colour, slot,
+  brightness).
+- `/var/lib/acer-kbd/state.toml` holds the resolved colour and brightness,
+  written whenever the tool changes something.
+- A udev rule runs `/usr/local/libexec/acer-kbd/led-setup` when the LED device
+  appears. It fixes permissions and re-applies the state file. Because udev
+  handles this, cold boot restore works the same on systemd and runit.
+- Resume is handled by the kernel driver's own resume callback; the installed
+  sleep hook (`/usr/lib/systemd/system-sleep/acer-kbd` on systemd,
+  `/etc/elogind/system-sleep/acer-kbd` on elogind) is a second layer.
+
+## Uninstall
+
+```sh
+sudo ./install.sh uninstall
+```
+
+Removes only what the manifest lists, removes the DKMS registration if the
+installer added it, and unmasks `acer-control-daemon` if it had been masked.
+User config and the state directory are kept.
+
+## The driver
+
+`driver/` is the `acer_keyboard` DKMS module from
+[UXF-Control-Center](https://github.com/Urxfather/UXF-Control-Center) by Stanly
+Silas, which builds on TUXEDO Computers' keyboard driver. It is vendored
+unchanged except for `dkms.conf`, which renames the DKMS package to `acer-kbd`
+and sets version 1.0.0 so it does not collide with a distribution package.
+
+Licensed GPL-3.0, same as this project.
+
+## Tests
+
+```sh
+cargo test
+```
+
+Unit tests cover colour parsing, the palette parser, and config handling. The
+integration suite drives the built binary against a fake sysfs tree through
+`ACER_KBD_ROOT`, so it never touches real hardware.

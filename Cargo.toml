@@ -1,0 +1,32 @@
+[package]
+name = "acer-kbd"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "Keyboard RGB backlight control for Acer/Tongfang laptops"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/elish4h/acer-kbd"
+
+[lib]
+name = "acer_kbd"
+path = "src/lib.rs"
+
+[[bin]]
+name = "acer-kbd"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"
+serde_json = "1"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

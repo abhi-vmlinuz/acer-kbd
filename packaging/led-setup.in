@@ -1,0 +1,27 @@
+#!/bin/sh
+# acer-kbd: prepare the keyboard backlight for unprivileged use and restore
+# the last configured colour.
+#
+# Invoked by udev as root when the LED class device appears.
+set -u
+
+LED="${1:-/sys/class/leds/rgb:kbd_backlight}"
+[ -d "$LED" ] || exit 0
+
+# Let members of the input group drive the backlight without sudo.
+chgrp input "$LED/brightness" "$LED/multi_intensity" 2>/dev/null || true
+chmod 0660 "$LED/brightness" "$LED/multi_intensity" 2>/dev/null || true
+
+# Restore the configured colour. The first attempt can race the driver still
+# registering attributes, so retry briefly.
+n=0
+while [ "$n" -lt 5 ]; do
+    if "@BIN@" --apply-state >/dev/null 2>&1; then
+        exit 0
+    fi
+    n=$((n + 1))
+    sleep 0.05
+done
+
+echo "acer-kbd: could not restore the saved lighting state" >&2
+exit 0

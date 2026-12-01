@@ -1,0 +1,17 @@
+#!/bin/sh
+# acer-kbd: re-apply the saved lighting state after resume.
+#
+# Works in all three hook mechanisms:
+#   systemd-logind /usr/lib/systemd/system-sleep  -> $1 = pre|post
+#   elogind         /etc/elogind/system-sleep     -> $1 = pre|post
+#   zzz             /etc/zzz.d/resume             -> ZZZ_MODE = resume
+set -u
+
+[ "${1:-}" = "pre" ] && exit 0
+
+case "${ZZZ_MODE:-}" in
+    standby|suspend|hibernate) exit 0 ;;
+esac
+
+"@BIN@" --apply-state >/dev/null 2>&1 || true
+exit 0
