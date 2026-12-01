@@ -198,6 +198,23 @@ install_state_dir() {
     fi
 }
 
+# A distribution package that shipped the same modules leaves two things
+# behind: a DKMS tree whose source is gone, and .ko files dkms refuses to
+# overwrite. Clear both before installing ours.
+clear_stale_modules() {
+    dkms remove -m acer-keyboard -v 0.1.1 --all >/dev/null 2>&1 || true
+    if [ -d /var/lib/dkms/acer-keyboard ]; then
+        rm -rf /var/lib/dkms/acer-keyboard
+    fi
+
+    local kdir
+    for kdir in /lib/modules/*; do
+        [ -d "$kdir/extra" ] || continue
+        rm -f "$kdir"/extra/acer_keyboard.ko* "$kdir"/extra/acer_wmi.ko* \
+              "$kdir"/extra/acer_acpi.ko* "$kdir"/extra/acer_io.ko*
+    done
+}
+
 install_driver() {
     [ "$WITH_DRIVER" -eq 1 ] || return 0
     step "kernel module (dkms)"
@@ -216,16 +233,36 @@ install_driver() {
     record "$DKMS_SRC"
 
     dkms remove -m "$DKMS_NAME" -v "$DKMS_VERSION" --all >/dev/null 2>&1 || true
+    rm -rf "/var/lib/dkms/$DKMS_NAME"
+    clear_stale_modules
     dkms add -m "$DKMS_NAME" -v "$DKMS_VERSION"
     dkms build -m "$DKMS_NAME" -v "$DKMS_VERSION" -k "$(uname -r)"
-    dkms install -m "$DKMS_NAME" -v "$DKMS_VERSION" -k "$(uname -r)"
+    dkms install -m "$DKMS_NAME" -v "$DKMS_VERSION" -k "$(uname -r)" --force
+    # Build for the other installed kernels too, so a reboot into a different
+    # one still has a backlight. Explicit loop: autoinstall hides failures.
+    local kdir kver
+    for kdir in /lib/modules/*/build; do
+        if [ ! -d "$kdir" ]; then
+            continue
+        fi
+        kver=$(basename "$(dirname "$kdir")")
+        if [ "$kver" = "$(uname -r)" ]; then
+            continue
+        fi
+        dkms install -m "$DKMS_NAME" -v "$DKMS_VERSION" -k "$kver" --force \
+            || warn "could not build for $kver (matching headers installed?)"
+    done
     record "@dkms $DKMS_NAME/$DKMS_VERSION"
 
     install -D -m 0644 "$SCRIPT_DIR/driver/acer_keyboard.conf" /etc/modprobe.d/acer-keyboard.conf
     record /etc/modprobe.d/acer-keyboard.conf
 
-    modprobe acer_keyboard || warn "modprobe acer_keyboard failed; check dmesg"
-    say "module: $DKMS_NAME/$DKMS_VERSION built for $(uname -r)"
+    if lsmod | grep -q '^acer_keyboard'; then
+        say "module: already loaded, the new build takes over after a reboot"
+    else
+        modprobe acer_keyboard || warn "modprobe acer_keyboard failed; check dmesg"
+    fi
+    say "module: $DKMS_NAME/$DKMS_VERSION installed for $(uname -r)"
 }
 
 mask_uxf() {
