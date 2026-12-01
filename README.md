@@ -57,8 +57,9 @@ read `sudo dmesg | grep -i -e acer -e CLV`.
 `install.sh --dry-run` prints every step without changing anything. Re-running
 it is safe; paths are recorded once in `/var/lib/acer-kbd/install-manifest`.
 
-Add `fish` or `bash-completion` to that list if you want tab completion; the
-installer skips the corresponding file when the vendor directory is absent.
+Add `fish` or `bash-completion` to that list if you want tab completion to
+activate. The completion files are always installed, but bash needs the
+`bash-completion` package to load them, and fish needs to be installed.
 
 ## Usage
 
@@ -123,19 +124,17 @@ stay under the rate the embedded controller tolerates.
 
 ## Shell completion
 
-`install.sh` drops completions into the standard vendor directories when those
-exist:
+`install.sh` always installs both completion files into the standard vendor
+directories:
 
 ```
 bash  /usr/share/bash-completion/completions/acer-kbd
 fish  /usr/share/fish/vendor_completions.d/acer-kbd.fish
 ```
 
-Both are loaded automatically (bash-completion and fish, respectively). They
-complete the subcommands, `mode` values, `theme --list/--set`, palette slot
-numbers, and the preset names for `set`, which are read from
-`acer-kbd presets` at completion time so new swatches appear without editing
-the file.
+`install -D` creates the directories if the shell packages are not present yet,
+so the files are already in place when you add them. bash loads them through the
+`bash-completion` package; fish loads the vendor directory natively.
 
 To use them without installing:
 
