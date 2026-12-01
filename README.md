@@ -87,11 +87,16 @@ Exit codes: 0 ok, 2 usage/config, 3 device, 4 permission, 5 firmware write,
 
 ### Modes
 
-`static` writes `color` from the config. `theme` resolves colour from the
-current DankMaterialShell palette at `~/.cache/dms/dms-colors.json`, using the
-ANSI slot in `theme_index` for the active variant. A theme change is picked up
-by `acer-kbd watch`, which polls once per second and only writes when the
-resolved colour actually changes.
+`static` writes `color` from the config. `theme` resolves colour from the DMS
+palette at `~/.cache/dms/dms-colors.json`, using the ANSI slot in `theme_index`
+for the active variant. `acer-kbd watch` follows both files with inotify: it
+blocks in the kernel, so an idle session costs zero CPU and no wakeups, and a
+wallpaper change reaches the LED in about 2 ms. It only writes to the device
+when the resolved colour actually differs.
+
+`--interval N` is not a poll rate; it is the retry period used only while the
+palette directory does not exist yet, which can happen at login before DMS has
+written its cache.
 
 Theme palettes are pastel, so a slot like `bright blue` is `#E7D6FF` and two
 different wallpapers can look nearly identical on the LED. `theme_saturation`

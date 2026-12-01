@@ -9,6 +9,7 @@ use crate::error::{Error, Result};
 use crate::led::Led;
 use crate::paths::Paths;
 use crate::theme::Palette;
+use crate::watch::Watcher;
 
 /// Orchestrates the three pieces: user config, the LED device, and the
 /// resolved state snapshot the boot hook reads.
@@ -372,36 +373,77 @@ impl App {
 /// Polling instead of inotify: DMS rewrites the palette atomically, both files
 /// are a few hundred bytes, and one stat per second costs nothing. Errors are
 /// reported once and retried, so a missing LED during suspend is not fatal.
-pub fn watch(paths: &Paths, interval: Duration) -> Result<()> {
+pub fn watch(paths: &Paths, retry: Duration) -> Result<()> {
+    let mut watcher = Watcher::new()?;
     let mut last: Option<Rgb> = None;
     let mut complained = false;
 
+    let theme_dir = paths
+        .theme_path
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_default();
+    let config_dir = paths.config_dir.clone();
+
     loop {
-        match watch_tick(paths, &mut last) {
-            Ok(()) => complained = false,
+        // Both directories are watched before blocking. A missing one is
+        // normal at login, before DMS or the first run has created it.
+        if !watcher.add(&theme_dir) || !watcher.add(&config_dir) {
+            thread::sleep(retry);
+            continue;
+        }
+
+        if let Err(e) = watch_tick(paths, &mut last) {
+            if !complained {
+                eprintln!("acer-kbd: watch: {e}");
+                complained = true;
+            }
+        } else {
+            complained = false;
+        }
+
+        let len = match watcher.wait() {
+            Ok(len) => len,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(e) => {
                 if !complained {
                     eprintln!("acer-kbd: watch: {e}");
                     complained = true;
                 }
+                thread::sleep(retry);
+                continue;
             }
+        };
+
+        if !watcher.relevant(len) {
+            continue;
         }
-        thread::sleep(interval);
+
+        if let Err(e) = watch_tick(paths, &mut last) {
+            if !complained {
+                eprintln!("acer-kbd: watch: {e}");
+                complained = true;
+            }
+        } else {
+            complained = false;
+        }
     }
 }
 
 fn watch_tick(paths: &Paths, last: &mut Option<Rgb>) -> Result<()> {
     let config = Config::load(&paths.config_file())?.unwrap_or_default();
-    if config.mode != Mode::Theme {
-        return Ok(());
-    }
 
-    let palette = Palette::load(&paths.theme_path)?;
-    let Some(color) = palette
-        .ansi(config.theme_index, config.theme_variant)
-        .map(|c| c.boost_saturation(config.theme_saturation))
-    else {
-        return Ok(());
+    let color = if config.mode == Mode::Static {
+        config.color
+    } else {
+        let palette = Palette::load(&paths.theme_path)?;
+        let Some(color) = palette
+            .ansi(config.theme_index, config.theme_variant)
+            .map(|c| c.boost_saturation(config.theme_saturation))
+        else {
+            return Ok(());
+        };
+        color
     };
     if *last == Some(color) {
         return Ok(());
@@ -410,7 +452,7 @@ fn watch_tick(paths: &Paths, last: &mut Option<Rgb>) -> Result<()> {
     let led = Led::discover(&paths.leds_dir)?;
     led.set_color(color)?;
     let brightness = led.brightness().unwrap_or(config.brightness);
-    State::new(Mode::Theme, color, brightness).save(&paths.state_path)?;
+    State::new(config.mode, color, brightness).save(&paths.state_path)?;
     *last = Some(color);
     Ok(())
 }

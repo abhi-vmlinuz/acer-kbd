@@ -6,3 +6,4 @@ pub mod led;
 pub mod paths;
 pub mod picker;
 pub mod theme;
+pub mod watch;

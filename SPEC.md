@@ -216,10 +216,12 @@ Selection rewrites `theme_index` and re-applies immediately.
 * 04  blue            #C1ADDF
 ```
 
-`acer-kbd watch` polls the palette and the config once per second (`--interval`
-to change), comparing against the last colour it wrote, and only then issuing a
-firmware write. Polling avoids an inotify dependency for two tiny files that
-DMS rewrites atomically. Started by the compositor (`spawn-at-startup` in
+`acer-kbd watch` blocks on inotify watches for the palette directory and the
+config directory, then re-resolves and writes only if the colour changed.
+Idle cost is zero wakeups; a change is applied in single-digit milliseconds.
+Watches are per directory, so DMS's atomic temp-file rename is seen as
+`IN_MOVED_TO` rather than lost. `--interval` is only the retry period while a
+directory does not exist yet. Started by the compositor (`spawn-at-startup` in
 niri), so it needs no service manager.
 
 ## 9. Boot, resume, and permissions

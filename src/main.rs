@@ -261,14 +261,14 @@ fn parse_interval(args: &[String]) -> Result<Duration> {
         None => None,
     };
     let Some(raw) = raw else {
-        return Ok(Duration::from_secs(1));
+        return Ok(Duration::from_secs(2));
     };
-    let millis = raw
+    let seconds = raw
         .parse::<u64>()
         .ok()
         .filter(|n| (1..=3600).contains(n))
         .ok_or_else(|| Error::usage(format!("interval {raw:?} must be seconds, 1-3600")))?;
-    Ok(Duration::from_secs(millis))
+    Ok(Duration::from_secs(seconds))
 }
 
 fn parse_brightness(raw: &str) -> Result<u8> {
