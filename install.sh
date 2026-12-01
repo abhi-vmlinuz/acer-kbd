@@ -87,6 +87,17 @@ render() {
 
 module_present() { modinfo -n acer_keyboard >/dev/null 2>&1; }
 
+# The LED class device is registered by a backend, not by acer_keyboard itself.
+led_path() {
+    local path
+    for path in /sys/class/leds/*kbd_backlight*; do
+        [ -e "$path" ] && { printf '%s' "$path"; return 0; }
+    done
+    return 1
+}
+
+headers_pkg() { printf 'linux%s-headers' "$(uname -r | cut -d. -f1,2)"; }
+
 preflight() {
     step "preflight"
     say "init:  $(detect_init)"
@@ -112,7 +123,7 @@ preflight() {
         warn "acer_keyboard is not installed for $(uname -r)"
         case "$(detect_pm)" in
             dnf)  say "  expected from the uxf-control-center RPM, or: sudo dnf install dkms kernel-devel" ;;
-            xbps) say "  sudo xbps-install -S dkms linux-headers" ;;
+            xbps) say "  sudo xbps-install -S dkms $(headers_pkg)" ;;
         esac
         say "  the CLI will still install, but the backlight stays dark until the module exists"
     fi
@@ -177,7 +188,14 @@ install_libexec() {
 
 install_rules() {
     step "udev rule and module autoload"
-    echo "acer_keyboard" > "$TMPDIR_RENDER/modules-load.conf"
+    {
+        echo "acer_keyboard"
+        # The backend registers the LED device; loading it at boot also covers
+        # hosts whose udev coldplug never sees the CLV0001 platform device.
+        if modinfo -n acer_acpi >/dev/null 2>&1; then
+            echo "acer_acpi"
+        fi
+    } > "$TMPDIR_RENDER/modules-load.conf"
     run install -D -m 0644 "$TMPDIR_RENDER/modules-load.conf" "$MODLOAD"
     record "$MODLOAD"
 
@@ -198,33 +216,18 @@ install_state_dir() {
     fi
 }
 
-# A distribution package that shipped the same modules leaves two things
-# behind: a DKMS tree whose source is gone, and .ko files dkms refuses to
-# overwrite. Clear both before installing ours.
-clear_stale_modules() {
-    dkms remove -m acer-keyboard -v 0.1.1 --all >/dev/null 2>&1 || true
-    if [ -d /var/lib/dkms/acer-keyboard ]; then
-        rm -rf /var/lib/dkms/acer-keyboard
-    fi
-
-    local kdir
-    for kdir in /lib/modules/*; do
-        [ -d "$kdir/extra" ] || continue
-        rm -f "$kdir"/extra/acer_keyboard.ko* "$kdir"/extra/acer_wmi.ko* \
-              "$kdir"/extra/acer_acpi.ko* "$kdir"/extra/acer_io.ko*
-    done
-}
-
 install_driver() {
     [ "$WITH_DRIVER" -eq 1 ] || return 0
+    local led
     step "kernel module (dkms)"
-    command -v dkms >/dev/null 2>&1 || die "dkms is not installed (dnf install dkms kernel-devel | xbps-install -S dkms linux-headers)"
+    command -v dkms >/dev/null 2>&1 || die "dkms is not installed (dnf install dkms kernel-devel | xbps-install -S dkms $(headers_pkg))"
 
     if [ "$DRY_RUN" -eq 1 ]; then
         printf '  + cp -a %s/. %s\n' "$SCRIPT_DIR/driver" "$DKMS_SRC"
         printf '  + dkms add -m %s -v %s\n' "$DKMS_NAME" "$DKMS_VERSION"
-        printf '  + dkms build -m %s -v %s -k %s\n' "$DKMS_NAME" "$DKMS_VERSION" "$(uname -r)"
-        printf '  + dkms install -m %s -v %s -k %s\n' "$DKMS_NAME" "$DKMS_VERSION" "$(uname -r)"
+        printf '  + dkms build/install -m %s -v %s for every installed kernel with headers\n' "$DKMS_NAME" "$DKMS_VERSION"
+        printf '  + modprobe acer_keyboard\n'
+        printf '  + modprobe acer_acpi   (falls back to acer_wmi)\n'
         return 0
     fi
 
@@ -233,36 +236,48 @@ install_driver() {
     record "$DKMS_SRC"
 
     dkms remove -m "$DKMS_NAME" -v "$DKMS_VERSION" --all >/dev/null 2>&1 || true
-    rm -rf "/var/lib/dkms/$DKMS_NAME"
-    clear_stale_modules
     dkms add -m "$DKMS_NAME" -v "$DKMS_VERSION"
-    dkms build -m "$DKMS_NAME" -v "$DKMS_VERSION" -k "$(uname -r)"
-    dkms install -m "$DKMS_NAME" -v "$DKMS_VERSION" -k "$(uname -r)" --force
-    # Build for the other installed kernels too, so a reboot into a different
-    # one still has a backlight. Explicit loop: autoinstall hides failures.
+
+    # Build for every installed kernel that has headers, not just the running
+    # one: a just-updated kernel has no module until it boots, and rebooting
+    # first would leave the backlight dead. Mirrors /etc/kernel.d/10-dkms.
     local kdir kver
-    for kdir in /lib/modules/*/build; do
-        if [ ! -d "$kdir" ]; then
+    for kdir in /lib/modules/*; do
+        kver=${kdir##*/}
+        if [ ! -e "$kdir/build/include" ]; then
+            say "  skipping $kver (headers not installed)"
             continue
         fi
-        kver=$(basename "$(dirname "$kdir")")
-        if [ "$kver" = "$(uname -r)" ]; then
-            continue
-        fi
-        dkms install -m "$DKMS_NAME" -v "$DKMS_VERSION" -k "$kver" --force \
-            || warn "could not build for $kver (matching headers installed?)"
+        dkms build -m "$DKMS_NAME" -v "$DKMS_VERSION" -k "$kver" \
+            || { warn "dkms build failed for $kver; check /var/lib/dkms"; continue; }
+        dkms install -m "$DKMS_NAME" -v "$DKMS_VERSION" -k "$kver" \
+            || warn "dkms install failed for $kver; check /var/lib/dkms"
     done
     record "@dkms $DKMS_NAME/$DKMS_VERSION"
 
     install -D -m 0644 "$SCRIPT_DIR/driver/acer_keyboard.conf" /etc/modprobe.d/acer-keyboard.conf
     record /etc/modprobe.d/acer-keyboard.conf
 
-    if lsmod | grep -q '^acer_keyboard'; then
-        say "module: already loaded, the new build takes over after a reboot"
+    # acer_keyboard only wires the framework; the firmware interface and the LED
+    # class device come from a backend. acer_acpi (CLV0001/DCHU) wins over
+    # acer_wmi when both are present, and udev may not coldplug either of them.
+    if ! modprobe acer_keyboard; then
+        warn "modprobe acer_keyboard failed; check dmesg"
     else
-        modprobe acer_keyboard || warn "modprobe acer_keyboard failed; check dmesg"
+        modprobe acer_acpi || warn "modprobe acer_acpi failed; check dmesg"
+        # Models without the CLV0001 interface only have the WMI backend.
+        if ! led_path >/dev/null; then
+            modprobe acer_wmi || warn "modprobe acer_wmi failed; check dmesg"
+        fi
     fi
-    say "module: $DKMS_NAME/$DKMS_VERSION installed for $(uname -r)"
+
+    if led=$(led_path); then
+        say "led:    $led"
+    else
+        warn "no *kbd_backlight* LED appeared; the backlight will stay dark"
+        say "  check: dmesg | grep -i -e acer -e CLV"
+    fi
+    say "module: $DKMS_NAME/$DKMS_VERSION installed for the kernels above"
 }
 
 mask_uxf() {
@@ -337,6 +352,7 @@ do_doctor() {
     say "init:  $(detect_init)"
     say "pkg:   $(detect_pm)"
     say "module: $(module_present && echo present || echo missing)"
+    say "led:   $(led_path || echo missing)"
     say "binary: $([ -x "$BIN_PATH" ] && echo "$BIN_PATH" || echo "not installed")"
     say "udev:  $([ -f "$UDEV_RULE" ] && echo installed || echo "not installed")"
     if command -v "$BIN_PATH" >/dev/null 2>&1; then
