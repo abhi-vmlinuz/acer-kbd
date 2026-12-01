@@ -57,6 +57,9 @@ read `sudo dmesg | grep -i -e acer -e CLV`.
 `install.sh --dry-run` prints every step without changing anything. Re-running
 it is safe; paths are recorded once in `/var/lib/acer-kbd/install-manifest`.
 
+Add `fish` or `bash-completion` to that list if you want tab completion; the
+installer skips the corresponding file when the vendor directory is absent.
+
 ## Usage
 
 ```
@@ -117,6 +120,29 @@ stay under the rate the embedded controller tolerates.
 - Resume is handled by the kernel driver's own resume callback; the installed
   sleep hook (`/usr/lib/systemd/system-sleep/acer-kbd` on systemd,
   `/etc/elogind/system-sleep/acer-kbd` on elogind) is a second layer.
+
+## Shell completion
+
+`install.sh` drops completions into the standard vendor directories when those
+exist:
+
+```
+bash  /usr/share/bash-completion/completions/acer-kbd
+fish  /usr/share/fish/vendor_completions.d/acer-kbd.fish
+```
+
+Both are loaded automatically (bash-completion and fish, respectively). They
+complete the subcommands, `mode` values, `theme --list/--set`, palette slot
+numbers, and the preset names for `set`, which are read from
+`acer-kbd presets` at completion time so new swatches appear without editing
+the file.
+
+To use them without installing:
+
+```sh
+source completions/acer-kbd.bash          # bash
+cp completions/acer-kbd.fish ~/.config/fish/completions/acer-kbd.fish   # fish
+```
 
 ## Uninstall
 

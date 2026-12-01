@@ -155,6 +155,28 @@ install_binary() {
     record "$BIN_PATH"
 }
 
+install_completions() {
+    step "shell completions"
+    local bash_dir=/usr/share/bash-completion/completions
+    local fish_dir=/usr/share/fish/vendor_completions.d
+
+    if [ -d "$bash_dir" ]; then
+        run install -D -m 0644 "$SCRIPT_DIR/completions/acer-kbd.bash" "$bash_dir/acer-kbd"
+        record "$bash_dir/acer-kbd"
+        say "bash: $bash_dir/acer-kbd"
+    else
+        say "bash: $bash_dir missing, skipped (install bash-completion to enable)"
+    fi
+
+    if [ -d "$fish_dir" ]; then
+        run install -D -m 0644 "$SCRIPT_DIR/completions/acer-kbd.fish" "$fish_dir/acer-kbd.fish"
+        record "$fish_dir/acer-kbd.fish"
+        say "fish: $fish_dir/acer-kbd.fish"
+    else
+        say "fish: $fish_dir missing, skipped (install fish to enable)"
+    fi
+}
+
 install_libexec() {
     step "udev helper and sleep hook"
     mkdir -p "$TMPDIR_RENDER"
@@ -296,6 +318,7 @@ do_install() {
     preflight
     install_driver
     install_binary
+    install_completions
     install_libexec
     install_rules
     install_state_dir
